@@ -1,8 +1,9 @@
 const express = require('express')
 const port = 3000 
 require('dotenv').config(); // โหลดค่าจาก .env
-
+/*
 const express = require('express');
+*/
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcrypt'); //เพิ่ม bcrypt
 const app = express();
