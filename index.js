@@ -1,241 +1,159 @@
-const express = require('express')
-const port = 3000 
-require('dotenv').config(); // โหลดค่าจาก .env
-/*
+// app.js
 const express = require('express');
-*/
-const mysql = require('mysql2/promise');
-const bcrypt = require('bcrypt'); //เพิ่ม bcrypt
-const app = express();
-const verifyToken = require('./middleware/auth');
-
-// ✅ Middleware อ่าน JSON แค่ครั้งเดียวพอ
-app.use(express.json());
-
-// ✅ ใช้ค่าจาก .env
-const db = mysql.createPool({
-  host: process.env.DB_HOST,
-  port: process.env.DB_PORT, //เพิ่ม port
-  user: process.env.DB_USER,
-  password: process.env.DB_PASS,
-  database: process.env.DB_NAME,
-});
-
-
-//User Management API
-app.get('/users/:id', (req, res) => {
-  res.send(req.params)
-})
-
-
-app.post('/user', (req, res) => {
-  res.send('Post user')
-})
-
-
-app.put('/users', (req, res) => {
-  res.send('Got a PUT request at /users')
-})
-
-
-app.delete('/users', (req, res) => {
-  res.send('Got a DELETE request at /users')
-})
-
-
-//Peoduct Management API
-app.get('/product', (req, res) => {
-  res.send('GET product management API')
-})
-
-app.post('/product', (req, res) => {
-  res.send('Post product')
-})
-
-app.put('/product', (req, res) => {
-  res.send('Put product')
-})
-
-app.delete('/product', (req, res) => {
-  res.send('Delete product')
-})
-
-app.listen(port, () => {
-  console.log(`Example app listening on port ${port}`)
-})
-
-// ✅ Route ทดสอบการเชื่อมต่อ
-app.get('/ping', async (req, res) => {
-  try {
-    const [rows] = await db.query('SELECT NOW() AS now');
-    res.json({ status: 'ok', time: rows[0].now });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Database error' });
-  }
-});
-
-// ✅ GET users
-app.get('/users', async (req, res) => {
-  try {
-    const [rows] = await db.query('SELECT * FROM tbl_users');
-    res.json(rows);
-  } catch (err) {
-    res.status(500).json({ error: 'Query failed' });
-  }
-});
-
-// ✅ GET /users/:id
-app.get('/users/:id', async (req, res) => {
-  const { id } = req.params;
-  try {
-    const [rows] = await db.query('SELECT * FROM tbl_users WHERE id = ?', [id]);
-    if (rows.length === 0) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-    res.json(rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Query failed' });
-  }
-});
-
-// GET users (protected)
-app.get('/users', verifyToken, async (req, res) => {
-  try {
-    const [rows] = await db.query('SELECT id, firstname, fullname, lastname FROM tbl_users');
-    res.json(rows);
-  } catch (err) {
-    res.status(500).json({ error: 'Query failed' });
-  }
-});
-
-// GET user by id (protected)
-app.get('/users/:id', verifyToken, async (req, res) => {
-  const { id } = req.params;
-  try {
-    const [rows] = await db.query('SELECT id, firstname, fullname, lastname FROM tbl_users WHERE id = ?', [id]);
-    if (rows.length === 0) return res.status(404).json({ message: 'User not found' });
-    res.json(rows[0]);
-  } catch (err) {
-    res.status(500).json({ error: 'Query failed' });  
-  }
-});
-
-// POST: เข้าสู่ระบบ (Login)
-app.post('/login', async (req, res) => {
-  const { username, password } = req.body; // ใช้ fullname หรืออาจเปลี่ยนเป็น username ตามโครงสร้างจริง
-
-  try {
-    const [rows] = await db.query('SELECT * FROM tbl_users WHERE username = ?', [username]);
-    if (rows.length === 0) return res.status(401).json({ error: 'User not found' });
-
-    const user = rows[0];
-
-    // ตรวจสอบรหัสผ่าน
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(401).json({ error: 'Invalid password' });
-
-    // สร้าง JWT token
-    const token = jwt.sign(
-      { id: user.id, fullname: user.fullname, lastname: user.lastname },
-      SECRET_KEY,
-      { expiresIn: '1h' } // อายุ token 1 ชั่วโมง
-    );
-
-    res.json({ message: 'Login successful', token });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Login failed' });
-  }
-});
-
-// POST: เพิ่มผู้ใช้ใหม่ พร้อม hash password และกำหนด status
-app.post('/users', async (req, res) => {
-  const { firstname, fullname, lastname, username, password, status } = req.body;
-
-  if (!firstname || !fullname || !lastname || !username || !password || !status) {
-    return res.status(400).json({ error: 'Please provide all fields including status' });
-  }
-
-  try {
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    const [result] = await db.query(
-      'INSERT INTO tbl_users (firstname, fullname, lastname, username, password, status) VALUES (?, ?, ?, ?, ?, ?)',
-      [firstname, fullname, lastname, username, hashedPassword, status]
-    );
-
-    res.json({ 
-      message: 'User added successfully',
-      id: result.insertId, 
-      firstname, fullname, lastname, username, status
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Insert failed' });
-  }
-});
-
-// PUT: อัปเดตข้อมูลผู้ใช้ + เปลี่ยนรหัสผ่านและ status ถ้ามีส่งมา
-app.put('/users/:id', async (req, res) => {
-  const { id } = req.params;
-  const { firstname, fullname, lastname, username, password, status } = req.body;
-
-  if (!firstname || !fullname || !lastname || !username){
-    return res.status(400).json({ error: 'Please provide all required fields (except password/status)' });
-  }
-
-  try {
-    let query = 'UPDATE tbl_users SET firstname = ?, fullname = ?, lastname = ?, username = ?';
-    const params = [firstname, fullname, lastname, username];
-
-    if (password) {
-      const hashedPassword = await bcrypt.hash(password, 10);
-      query += ', password = ?';
-      params.push(hashedPassword);
-    }
-
-    if (status !== undefined) {
-      query += ', status = ?';
-      params.push(status);
-    }
-
-    query += ' WHERE id = ?';
-    params.push(id);
-
-    const [result] = await db.query(query, params);
-
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-
-    res.json({ message: 'User updated successfully' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Update failed' });
-  }
-});
-
-// DELETE /users/:id - ลบผู้ใช้ตาม id
-app.delete('/users/:id', async (req, res) => {
-  const { id } = req.params;
-  try {
-    const [result] = await db.query('DELETE FROM tbl_users WHERE id = ?', [id]);
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-    res.json({ message: 'User deleted successfully' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Delete failed' });
-  }
-});
-
+const bodyParser = require('body-parser');
+const mysql = require('mysql2');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const SECRET_KEY = process.env.JWT_SECRET; // ควรเก็บใน .env 
+
+const app = express();
+app.use(bodyParser.json());
+
+// ==================== MySQL ====================
+const db = mysql.createConnection({
+  host: '49.229.108.173',
+  port: 3308,
+  user: 'it68b',
+  password: 'it68b@2025',
+  database: 'db_food_68319010019'
+});
+
+// ==================== JWT Middleware ====================
+const authMiddleware = (req, res, next) => {
+  const authHeader = req.headers['authorization'];
+  if (!authHeader) return res.status(401).json({ message: 'No token provided' });
+
+  const token = authHeader.split(' ')[1];
+  if (!token) return res.status(401).json({ message: 'No token provided' });
+
+  jwt.verify(token, 'secretkey', (err, decoded) => {
+    if (err) return res.status(401).json({ message: 'Invalid token' });
+    req.user = { id: decoded.id };
+    next();
+  });
+};
+
+// ==================== REGISTER ====================
+app.post('/auth/register', async (req, res) => {
+  const { username, firstname, lastname, password, address, phone, email } = req.body;
+  const hashedPassword = await bcrypt.hash(password, 10);
+
+  const sql = `
+    INSERT INTO tbl_customers 
+      (username, firstname, lastname, password, address, phone, email)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `;
+  db.query(sql, [username, firstname, lastname, hashedPassword, address, phone, email], (err, result) => {
+    if (err) return res.status(500).json(err);
+    res.json({ message: 'User registered successfully' });
+  });
+});
+
+// ==================== LOGIN ====================
+app.post('/auth/login', (req, res) => {
+  const { username, password } = req.body;
+  db.query('SELECT * FROM tbl_customers WHERE username = ?', [username], async (err, results) => {
+    if (err) return res.status(500).json(err);
+    if (results.length === 0) return res.status(400).json({ message: 'User not found' });
+
+    const user = results[0];
+    const isValid = await bcrypt.compare(password, user.password);
+    if (!isValid) return res.status(400).json({ message: 'Invalid password' });
+
+    const token = jwt.sign({ id: user.customer_id }, 'secretkey', { expiresIn: '1h' });
+    res.json({ token });
+  });
+});
+
+// ==================== GET ALL CUSTOMERS (Admin) ====================
+app.get('/customers', authMiddleware, (req, res) => {
+  const sql = 'SELECT customer_id, username, firstname, lastname, address, phone, email FROM tbl_customers';
+  db.query(sql, (err, results) => {
+    if (err) return res.status(500).json(err);
+    res.json(results);
+  });
+});
+
+// ==================== GET MY PROFILE ====================
+app.get('/customers/me', authMiddleware, (req, res) => {
+  const customer_id = req.user.id;
+  const sql = 'SELECT customer_id, username, firstname, lastname, address, phone, email FROM tbl_customers WHERE customer_id = ?';
+  db.query(sql, [customer_id], (err, results) => {
+    if (err) return res.status(500).json(err);
+    res.json(results[0] || null);
+  });
+});
+
+// ==================== GET CUSTOMER BY ID (Admin) ====================
+app.get('/customers/:id', authMiddleware, (req, res) => {
+  const customer_id = req.params.id;
+  const sql = 'SELECT customer_id, username, firstname, lastname, address, phone, email FROM tbl_customers WHERE customer_id = ?';
+  db.query(sql, [customer_id], (err, results) => {
+    if (err) return res.status(500).json(err);
+    if (results.length === 0) return res.status(404).json({ message: 'Customer not found' });
+    res.json(results[0]);
+  });
+});
+
+// ==================== GET MENUS ====================
+app.get('/menus', (req, res) => {
+  const sql = `
+    SELECT m.id, m.name AS menu_name, m.price, r.name AS restaurant_name
+    FROM tbl_menus m
+    JOIN tbl_restaurants r ON m.restaurant_id = r.id
+  `;
+  db.query(sql, (err, results) => {
+    if (err) return res.status(500).json(err);
+    res.json(results);
+  });
+});
+
+// ==================== PLACE ORDER ====================
+app.post('/orders', authMiddleware, (req, res) => {
+    const customer_id = req.user.id; // จาก token
+    const { restaurant_id, menu_id, quantity } = req.body;
+
+    // ดึงราคาเมนู
+    db.query('SELECT price FROM tbl_menus WHERE menu_id = ?', [menu_id], (err, results) => {
+        if (err) return res.status(500).json(err);
+        if (results.length === 0) return res.status(400).json({ message: 'Menu not found' });
+
+        const price = results[0].price;
+        const price_total = price * quantity;
+
+        // บันทึกคำสั่งซื้อ
+        const sqlInsert = `
+            INSERT INTO tbl_orders (customer_id, restaurant_id, menu_id, quantity, price_total, status)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `;
+        db.query(sqlInsert, [customer_id, restaurant_id, menu_id, quantity, price_total, 'Processing'], (err, result) => {
+            if (err) return res.status(500).json(err);
+            res.json({ message: 'Order placed', price_total });
+        });
+    });
+});
 
 
-// ✅ เริ่มเซิร์ฟเวอร์
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`🚀 Server running on http://localhost:${PORT}`));
+// ==================== GET ORDERS SUMMARY ====================
+app.get('/orders/summary', authMiddleware, (req, res) => {
+    const customer_id = req.user.id; // จาก token
+
+    const sql = `
+        SELECT CONCAT(c.firstname, ' ', c.lastname) AS customer_name,
+               SUM(m.price * o.quantity) AS total_amount
+        FROM tbl_orders o
+        JOIN tbl_customers c ON o.customer_id = c.customer_id
+        JOIN tbl_menus m ON o.menu_id = m.menu_id
+        WHERE o.customer_id = ?
+        GROUP BY o.customer_id
+    `;
+
+    db.query(sql, [customer_id], (err, results) => {
+        if (err) return res.status(500).json(err);
+        res.json(results[0] || { customer_name: '', total_amount: 0 });
+    });
+});
+
+
+
+// ==================== RUN SERVER ====================
+app.listen(3000, () => console.log('Server running on port 3000'));
